@@ -62,7 +62,6 @@ const rad = (d) => d * Math.PI / 180;
   PARTS.forEach(([id, a, b]) => { for (let t = a; t < b; t++) PART_OF_T[t] = id; });
 
   let CHAPTERS, CARD_RANGES, RAIL_RANGE, SCENES, AGAIN_RANGE, AGAIN_MS, HINT_AGAIN_RANGE, TOUCH_RANGES;
-  let buildHall;
 
   /* at(id, sec): seconds into part id, relative to the circle of SCROLL_MAX seconds */
   const at = (id, sec) => {
@@ -115,6 +114,97 @@ const rad = (d) => d * Math.PI / 180;
     const elOverlayNote = document.getElementById('ovNote');
     const elLogo = document.getElementById('logo');
 
+    /* ---- film canvas (full-screen overlay, drawn on top of the WebGL canvas) ---- */
+    const elFilm = document.createElement('canvas');
+    elFilm.className = 'stage__canvas stage__canvas--film';
+    elFilm.id = 'film';
+    elFilm.style.position = 'absolute';
+    elFilm.style.inset = '0';
+    elFilm.style.zIndex = '5';
+    elFilm.style.display = 'none';
+    elFilm.width = window.innerWidth * DPR;
+    elFilm.height = window.innerHeight * DPR;
+    elFilm.style.width = '100%';
+    elFilm.style.height = '100%';
+    elStage.appendChild(elFilm);
+    const ctxFilm = elFilm.getContext('2d');
+
+    /* ---- film player: parse .bin container, extract WebP frames, scrub by time ---- */
+    class Film {
+      constructor() {
+        this.count = 0;
+        this.duration = 0;
+        this.positions = [];
+        this.images = [];
+        this.loading = new Set();
+        this.ready = false;
+        this.currentFrame = -1;
+        this.el = elFilm;
+        this.ctx = ctxFilm;
+      }
+
+      async load(url) {
+        const res = await fetch(url);
+        const data = new Uint8Array(await res.arrayBuffer());
+        const count = data.readUInt32LE(0);
+
+        const positions = [];
+        for (let i = 0; i < data.length - 12; i++) {
+          if (data[i] === 0x52 && data[i + 1] === 0x49 && data[i + 2] === 0x46 && data[i + 3] === 0x46 &&
+              data[i + 8] === 0x57 && data[i + 9] === 0x45 && data[i + 10] === 0x42 && data[i + 11] === 0x50) {
+            positions.push(i);
+          }
+        }
+        this.count = positions.length;
+        for (let i = 0; i < positions.length; i++) {
+          this.positions.push([positions[i], i + 1 < positions.length ? positions[i + 1] : data.length]);
+        }
+        this.duration = this.count / 24;
+        this.ready = true;
+        console.log('film loaded:', this.count, 'frames,', this.duration.toFixed(1), 's');
+      }
+
+      frameImage(n, data) {
+        if (this.images[n]) return this.images[n];
+        if (this.loading.has(n)) return null;
+        this.loading.add(n);
+        const [start, end] = this.positions[n];
+        const blob = new Blob([data.subarray(start, end)], { type: 'image/webp' });
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => {
+          this.images[n] = img;
+          this.loading.delete(n);
+          URL.revokeObjectURL(url);
+        };
+        img.onerror = () => {
+          this.loading.delete(n);
+          URL.revokeObjectURL(url);
+        };
+        img.src = url;
+        return null;
+      }
+
+      draw(t, data) {
+        if (!this.ready || !data) return;
+        const frame = clamp(Math.round(t * 24), 0, this.count - 1);
+        if (frame === this.currentFrame && this.images[frame]) {
+          this.ctx.drawImage(this.images[frame], 0, 0, elFilm.width, elFilm.height);
+          return;
+        }
+        this.currentFrame = frame;
+        const img = this.frameImage(frame, data);
+        if (img) {
+          this.ctx.drawImage(img, 0, 0, elFilm.width, elFilm.height);
+        } else {
+          this.ctx.fillStyle = '#0f0b08';
+          this.ctx.fillRect(0, 0, elFilm.width, elFilm.height);
+        }
+      }
+    }
+
+    const film = new Film();
+
     /* ---- the hall --------------------------------------------------------- */
     const m = {
       floatType: THREE.HalfFloatType,
@@ -148,11 +238,16 @@ const rad = (d) => d * Math.PI / 180;
     const loadTex = (name) => new Promise((res, rej) => {
       texLoader.load(`assets/hall/${name}`, res, undefined, rej);
     });
-    /* white 1px placeholder so the hall renders with base colours before real textures load */
     const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
     white.needsUpdate = true;
     const placeholder = { marble: white, plaster: white, floor: white, frame: white, frameNormal: white, frameArm: white, bustMap: white, bustNormal: white, bust: new Uint32Array([0, 0]) };
     hall.setAssets(placeholder);
+
+    let filmData = {};
+    fetch('assets/film/ch1-3d-720.bin').then(r => r.arrayBuffer()).then(ab => { filmData.ch1 = new Uint8Array(ab); });
+    fetch('assets/film/ch2-3d-720.bin').then(r => r.arrayBuffer()).then(ab => { filmData.ch2 = new Uint8Array(ab); });
+    fetch('assets/film/ch3-3d-720.bin').then(r => r.arrayBuffer()).then(ab => { filmData.ch3 = new Uint8Array(ab); });
+
     Promise.all([
       loadTex('marble.webp'), loadTex('plaster.webp'), loadTex('floor.webp'),
       loadTex('frame.webp'), loadTex('frame-normal.webp'), loadTex('frame-arm.webp'),
@@ -171,6 +266,8 @@ const rad = (d) => d * Math.PI / 180;
       camera.aspect = w / h; camera.updateProjectionMatrix();
       renderer.setSize(w, h);
       hall.resize(w, h);
+      elFilm.width = w * DPR;
+      elFilm.height = h * DPR;
     }
     window.addEventListener('resize', onResize);
     onResize();
@@ -183,6 +280,295 @@ const rad = (d) => d * Math.PI / 180;
 
     /* ---- time: seconds into the circle from scroll ------------------------ */
     function timeFromScroll(s) { return (s / SCROLL_MAX) * 600; }
+
+    /* ---- part at a given circle time -------------------------------------- */
+    function partAt(t) {
+      for (const [id, a, b] of PARTS) { if (t >= a && t < b) return { id, start: a, end: b }; }
+      return null;
+    }
+
+    /* ---- film time within the current chapter part ------------------------ */
+    function filmTimeFor(t) {
+      const p = partAt(t);
+      if (!p || (p.id !== 'ch1' && p.id !== 'ch2' && p.id !== 'ch3')) return null;
+      const sp = t - p.start;
+      return clamp(sp, 0, film.duration);
+    }
+
+    /* ---- scene texts (titles, bodies, centers) ---------------------------- */
+    const sceneEls = {};
+    function buildSceneUI() {
+      const byId = {};
+      SCENES.forEach(s => { if (!byId[s.id]) byId[s.id] = []; byId[s.id].push(s); });
+
+      Object.entries(byId).forEach(([sid, scenes]) => {
+        const container = document.createElement('div');
+        container.className = sid;
+        container.style.position = 'absolute';
+        container.style.inset = '0';
+        container.style.pointerEvents = 'none';
+
+        scenes.forEach(s => {
+          let el;
+          if (s.type === 'title') {
+            el = document.createElement('div');
+            el.className = 'title';
+            el.innerHTML = `
+              <p class="title__label">${s.label}</p>
+              <div class="title__text">${s.title}</div>
+            `;
+            const textEl = el.querySelector('.title__text');
+            const widthPx = isPhone ? (s.phoneWidth || s.width || 244) : (s.width || 244);
+            textEl.style.maxWidth = widthPx + 'px';
+            el.style.left = 'var(--pad)';
+            el.style.bottom = 'var(--pad)';
+          } else if (s.type === 'body') {
+            el = document.createElement('div');
+            el.className = 'body';
+            el.textContent = s.text || s.body || '';
+            const widthPx = isPhone ? (s.phoneWidth || 300) : (s.width || 244);
+            el.style.maxWidth = widthPx + 'px';
+            el.style.right = 'var(--pad)';
+            el.style.top = '50%';
+            el.style.transform = 'translateY(-50%)';
+          } else if (s.type === 'center') {
+            el = document.createElement('div');
+            el.className = 'center';
+            el.textContent = s.text || s.body || '';
+            const widthPx = isPhone ? (s.phoneWidth || 300) : (s.width || 400);
+            el.style.maxWidth = widthPx + 'px';
+            el.style.left = '50%';
+            el.style.top = '50%';
+            el.style.transform = 'translate(-50%, -50%)';
+          }
+          if (el) {
+            el.style.opacity = '0';
+            el.style.visibility = 'hidden';
+            container.appendChild(el);
+            sceneEls[s.id] = sceneEls[s.id] || { el: container, scenes: [] };
+            sceneEls[s.id].scenes.push({ scene: s, el });
+          }
+        });
+
+        if (container.children.length > 0) {
+          elTitles.appendChild(container);
+        }
+      });
+    }
+    buildSceneUI();
+
+    function updateSceneTexts(t) {
+      Object.values(sceneEls).forEach(({ scenes }) => {
+        scenes.forEach(({ scene, el }) => {
+          const ranges = scene.ranges || (scene.range ? [scene.range] : []);
+          const active = ranges.some(([a, b]) => t >= a && t < b);
+          if (active) {
+            el.classList.add('is-on');
+          } else {
+            el.classList.remove('is-on');
+          }
+        });
+      });
+    }
+
+    /* ---- painting card ---------------------------------------------------- */
+    function cardForChapter(t) {
+      for (const [a, b] of CARD_RANGES) { if (t >= a && t < b) return CHAPTERS.find(c => c.start <= t && c.end > t); }
+      return null;
+    }
+    let currentChapter = null;
+    function updateCard(t) {
+      const ch = cardForChapter(t);
+      if (ch) {
+        if (currentChapter !== ch) {
+          currentChapter = ch;
+          elCardImg.src = ch.thumb;
+          elCardCap.textContent = ch.cardCaption;
+        }
+        elCard.classList.add('is-on');
+      } else {
+        currentChapter = null;
+        elCard.classList.remove('is-on');
+      }
+    }
+
+    /* ---- chapter rail ----------------------------------------------------- */
+    function railForChapter(t) {
+      return CHAPTERS.findIndex(c => t >= c.start && t < c.end);
+    }
+    function updateRail(t) {
+      const idx = railForChapter(t);
+      const inRange = t >= RAIL_RANGE[0] && t < RAIL_RANGE[1];
+      if (inRange) {
+        elStage.classList.add('has-rail');
+        elRailItems.forEach((item, i) => {
+          const active = i === idx;
+          item.classList.toggle('is-current', active);
+          const line = item.querySelector('.rail__line i');
+          if (line) {
+            line.style.transform = active ? 'scaleX(1)' : 'scaleX(0)';
+          }
+        });
+      } else {
+        elStage.classList.remove('has-rail');
+      }
+    }
+
+    /* ---- overlay (original painting) -------------------------------------- */
+    function openOverlay(ch) {
+      elOverlayYear.textContent = ch.overlay.year;
+      elOverlayTitle.textContent = ch.overlay.title;
+      elOverlayLabel.textContent = ch.overlay.label.join(' · ');
+      elOverlayImg.alt = ch.overlay.alt;
+      elOverlayImg.src = ch.overlay.image;
+      elOverlayText.innerHTML = ch.overlay.text.map(p => `<p>${p}</p>`).join('');
+      elOverlay.classList.add('is-on');
+      elOverlay.hidden = false;
+      elStage.classList.add('is-veiled');
+    }
+    function closeOverlay() {
+      elOverlay.classList.remove('is-on');
+      elOverlay.hidden = true;
+      elStage.classList.remove('is-veiled');
+    }
+    elOverlayClose.addEventListener('click', closeOverlay);
+    elOverlayClose.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); closeOverlay(); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeOverlay(); });
+
+    elCard.addEventListener('click', () => {
+      const t = timeFromScroll(targetScroll);
+      const ch = cardForChapter(t);
+      if (ch) openOverlay(ch);
+    });
+
+    elAgain.addEventListener('click', () => {
+      window.scrollTo(0, 0);
+      setScroll(0);
+    });
+
+    /* ---- cursor (mouse only) ---------------------------------------------- */
+    let hasMouse = false;
+    let cursorX = 0, cursorY = 0;
+    let cursorTouch = false;
+    function updateCursor(t) {
+      const touch = TOUCH_RANGES.some(([a, b]) => t >= a && t < b);
+      if (touch !== cursorTouch) {
+        cursorTouch = touch;
+        elCursor.classList.toggle('is-touch', touch);
+      }
+      if (!hasMouse) return;
+      elCursor.style.left = cursorX + 'px';
+      elCursor.style.top = cursorY + 'px';
+    }
+    window.addEventListener('mousemove', e => {
+      hasMouse = true;
+      cursorX = e.clientX;
+      cursorY = e.clientY;
+      elCursor.classList.add('is-on');
+      body.classList.add('has-cursor');
+      updateCursor(timeFromScroll(targetScroll));
+    });
+    window.addEventListener('mouseleave', () => {
+      elCursor.classList.remove('is-on');
+      body.classList.remove('has-cursor');
+    });
+    window.addEventListener('mouseenter', () => {
+      elCursor.classList.add('is-on');
+      body.classList.add('has-cursor');
+    });
+
+    /* ---- sound (three ambient loops cross-fading on the timeline) --------- */
+    const soundFiles = { night: 'assets/audio/night.m4a', noon: 'assets/audio/noon.m4a', storm: 'assets/audio/storm.m4a' };
+    const soundEls = {};
+    let soundCtx, soundGains = {};
+    let soundCurrent = null;
+
+    function initSound() {
+      if (window.AudioContext || window.webkitAudioContext) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        soundCtx = new AC();
+      }
+      Object.entries(soundFiles).forEach(([key, url]) => {
+        const el = new Audio(url);
+        el.loop = true;
+        el.volume = 0;
+        el.muted = !soundOn;
+        soundEls[key] = el;
+        if (soundCtx) {
+          const src = soundCtx.createMediaElementSource(el);
+          const gain = soundCtx.createGain();
+          gain.gain.value = 0;
+          src.connect(gain).connect(soundCtx.destination);
+          soundGains[key] = gain;
+        }
+      });
+    }
+
+    function playSound(key) {
+      const el = soundEls[key];
+      if (!el) return;
+      if (soundCtx && soundCtx.state === 'suspended') soundCtx.resume();
+      el.play().catch(() => {});
+      if (soundCurrent && soundEls[soundCurrent]) {
+        const g = soundGains[soundCurrent];
+        if (g) g.gain.linearRampToValueAtTime(0, soundCtx.currentTime + 0.5);
+      }
+      const g = soundGains[key];
+      if (g) g.gain.linearRampToValueAtTime(soundOn ? 0.4 : 0, soundCtx.currentTime + 0.5);
+      soundCurrent = key;
+    }
+
+    function stopSound() {
+      if (soundCurrent && soundEls[soundCurrent]) {
+        const g = soundGains[soundCurrent];
+        if (g) g.gain.linearRampToValueAtTime(0, soundCtx.currentTime + 0.5);
+      }
+      soundCurrent = null;
+    }
+
+    function soundForTime(t) {
+      if (t < RAIL_RANGE[0]) return 'night';
+      if (t < 390) return 'noon';
+      if (t < 470) return 'storm';
+      return 'night';
+    }
+
+    initSound();
+
+    /* ---- Sound [on/off] --------------------------------------------------- */
+    let soundOn = true;
+    function toggleSound() { soundOn = !soundOn; updateSoundUI();
+      Object.values(soundEls).forEach(el => { el.muted = !soundOn; });
+      if (soundCurrent && soundGains[soundCurrent]) {
+        soundGains[soundCurrent].gain.linearRampToValueAtTime(soundOn ? 0.4 : 0, soundCtx ? soundCtx.currentTime : 0);
+      }
+    }
+    function updateSoundUI() {
+      document.querySelectorAll('[data-sound-toggle]').forEach(b => {
+        b.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+        const lbl = b.querySelector('[data-sound-label]'); if (lbl) lbl.textContent = soundOn ? 'Sound [on]' : 'Sound [off]';
+      });
+    }
+    document.querySelectorAll('[data-sound-toggle]').forEach(b => {
+      b.addEventListener('click', toggleSound);
+      b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSound(); } });
+    });
+
+    /* ---- enterHall: fade the preloader, reveal the hall ------------------- */
+    function enterHall() {
+      elPreloader.style.transition = 'opacity 1200ms ease';
+      elPreloader.style.opacity = '0';
+      setTimeout(() => { elPreloader.hidden = true; }, 1300);
+    }
+
+    /* ---- Enter: preloader lets go, hall opens ----------------------------- */
+    elEnterBtn.addEventListener('click', () => {
+      elPreloader.classList.add('is-ready');
+      setTimeout(() => {
+        elPreloader.classList.add('is-dissolve', 'is-done');
+        enterHall();
+      }, 1400);
+    });
 
     /* ---- dev checks ------------------------------------------------------- */
     window.__hero3d.T = () => timeFromScroll(targetScroll);
@@ -209,7 +595,38 @@ const rad = (d) => d * Math.PI / 180;
 
     /* ---- render loop ------------------------------------------------------ */
     let running = true;
-    function animate() { if (!running) return; requestAnimationFrame(animate); renderer.render(scene, camera); }
+    function animate() { if (!running) return; requestAnimationFrame(animate);
+
+      const t = timeFromScroll(targetScroll);
+
+      /* ---- film: show during ch1/ch2/ch3, draw the current frame ---------- */
+      const ft = filmTimeFor(t);
+      const showingFilm = ft !== null;
+      if (showingFilm) {
+        elFilm.style.display = 'block';
+        elGl.style.display = 'none';
+        const fp = filmTimeFor(t);
+        const pp = partAt(t);
+        const key = pp ? pp.id : null;
+        if (filmData[key]) film.draw(fp, filmData[key]);
+        updateSceneTexts(t);
+        updateCard(t);
+        updateRail(t);
+        updateCursor(t);
+        const snd = soundForTime(t);
+        if (snd && soundOn) playSound(snd);
+      } else {
+        elFilm.style.display = 'none';
+        elGl.style.display = 'block';
+        renderer.render(scene, camera);
+        updateSceneTexts(t);
+        updateCard(t);
+        updateRail(t);
+        updateCursor(t);
+        const snd = soundForTime(t);
+        if (snd && soundOn) playSound(snd);
+      }
+    }
     running = true;
     animate();
 
@@ -235,37 +652,6 @@ const rad = (d) => d * Math.PI / 180;
       elPreFrame.style.top = b.top + 'px';
     }, 700);
 
-    /* ---- Enter: preloader lets go, hall opens ----------------------------- */
-    elEnterBtn.addEventListener('click', () => {
-      elPreloader.classList.add('is-ready');
-      setTimeout(() => {
-        elPreloader.classList.add('is-dissolve', 'is-done');
-        enterHall();
-      }, 1400);
-    });
-
-    /* ---- Sound [on/off] --------------------------------------------------- */
-    let soundOn = true;
-    function toggleSound() { soundOn = !soundOn; updateSoundUI(); }
-    function updateSoundUI() {
-      document.querySelectorAll('[data-sound-toggle]').forEach(b => {
-        b.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
-        const lbl = b.querySelector('[data-sound-label]'); if (lbl) lbl.textContent = soundOn ? 'Sound [on]' : 'Sound [off]';
-      });
-    }
-    document.querySelectorAll('[data-sound-toggle]').forEach(b => {
-      b.addEventListener('click', toggleSound);
-      b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSound(); } });
-    });
-
-    /* ---- enterHall: fade the preloader, reveal the hall ------------------- */
-    function enterHall() {
-      elPreloader.style.transition = 'opacity 1200ms ease';
-      elPreloader.style.opacity = '0';
-      setTimeout(() => { elPreloader.hidden = true; }, 1300);
-    }
-
-    /* ---- placeholder: the film, pose, interface and sound loops follow ---- */
     } catch(e) { window.__startError = String(e); }
   }
 })();
