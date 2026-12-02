@@ -148,6 +148,11 @@ const rad = (d) => d * Math.PI / 180;
     const loadTex = (name) => new Promise((res, rej) => {
       texLoader.load(`assets/hall/${name}`, res, undefined, rej);
     });
+    /* white 1px placeholder so the hall renders with base colours before real textures load */
+    const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+    white.needsUpdate = true;
+    const placeholder = { marble: white, plaster: white, floor: white, frame: white, frameNormal: white, frameArm: white, bustMap: white, bustNormal: white, bust: new Uint32Array([0, 0]) };
+    hall.setAssets(placeholder);
     Promise.all([
       loadTex('marble.webp'), loadTex('plaster.webp'), loadTex('floor.webp'),
       loadTex('frame.webp'), loadTex('frame-normal.webp'), loadTex('frame-arm.webp'),
