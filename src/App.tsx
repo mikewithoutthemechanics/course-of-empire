@@ -10,7 +10,7 @@ export default function App() {
         <div className="preloader__frame" id="preFrame">
           <p className="preloader__title display">The Course<br />of Empire</p>
         </div>
-        <div className="preloader__enter" id="preEnter" hidden>
+        <div className="preloader__enter" id="preEnter">
           <button className="btn-frame display" id="enterBtn" type="button">Enter</button>
           <button className="sound caps" type="button" data-sound-toggle aria-pressed="true">
             <span className="sound__bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
