@@ -593,7 +593,7 @@ function start() {
 
   /* ---- render loop ------------------------------------------------------ */
   let running = true;
-  function animate() { if (!running) return; requestAnimationFrame(animate);
+  function animate() { if (!running) return;
 
     const t = timeFromScroll(targetScroll);
 
@@ -626,6 +626,7 @@ function start() {
   }
   running = true;
   animate();
+  setInterval(animate, 16);
   window.__engineStep = 4;
 
   /* ---- preloader: the assets already downloaded; count to 100 ----------- */
