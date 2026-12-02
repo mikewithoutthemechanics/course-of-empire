@@ -593,7 +593,9 @@ function start() {
 
   /* ---- render loop ------------------------------------------------------ */
   let running = true;
-  function animate() { if (!running) return;
+  let frameCount = 0;
+  function animate() { if (!running) return; frameCount++;
+    window.__engineStep = 5;
 
     const t = timeFromScroll(targetScroll);
 
