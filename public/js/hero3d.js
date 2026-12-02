@@ -626,6 +626,7 @@ function start() {
   }
   running = true;
   animate();
+  window.__engineStep = 4;
 
   /* ---- preloader: the assets already downloaded; count to 100 ----------- */
   let load = 0;
