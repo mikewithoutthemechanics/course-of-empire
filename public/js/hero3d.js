@@ -143,6 +143,23 @@ const rad = (d) => d * Math.PI / 180;
     renderer.toneMappingExposure = 1.15;
     elGl.style.display = 'block';
 
+    /* ---- load hall textures and bake the environment map ------------------ */
+    const texLoader = new THREE.TextureLoader();
+    const loadTex = (name) => new Promise((res, rej) => {
+      texLoader.load(`assets/hall/${name}`, res, undefined, rej);
+    });
+    Promise.all([
+      loadTex('marble.webp'), loadTex('plaster.webp'), loadTex('floor.webp'),
+      loadTex('frame.webp'), loadTex('frame-normal.webp'), loadTex('frame-arm.webp'),
+      loadTex('bust.webp'), loadTex('bust-normal.webp'),
+      fetch('assets/hall/bust.bin').then(r => r.arrayBuffer()),
+    ]).then(([marble, plaster, floor, frame, frameNormal, frameArm, bustMap, bustNormal, bustBuf]) => {
+      const assets = { marble, plaster, floor, frame, frameNormal, frameArm, bustMap, bustNormal, bust: bustBuf };
+      hall.setAssets(assets);
+      hall.bakeEnv(renderer, scene);
+      hall.setMirror({ share: 0.6, samples: 4 });
+    }).catch(e => { console.error('hall assets failed', e); });
+
     /* ---- resize ----------------------------------------------------------- */
     function onResize() {
       const w = window.innerWidth, h = window.innerHeight;
