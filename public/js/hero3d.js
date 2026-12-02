@@ -531,10 +531,10 @@ function start() {
     return 'night';
   }
 
+  let soundOn = true;
   initSound();
 
   /* ---- Sound [on/off] --------------------------------------------------- */
-  let soundOn = true;
   function toggleSound() { soundOn = !soundOn; updateSoundUI();
     Object.values(soundEls).forEach(el => { el.muted = !soundOn; });
     if (soundCurrent && soundGains[soundCurrent]) {
