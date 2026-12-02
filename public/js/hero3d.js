@@ -155,9 +155,11 @@ const rad = (d) => d * Math.PI / 180;
       fetch('assets/hall/bust.bin').then(r => r.arrayBuffer()),
     ]).then(([marble, plaster, floor, frame, frameNormal, frameArm, bustMap, bustNormal, bustBuf]) => {
       const assets = { marble, plaster, floor, frame, frameNormal, frameArm, bustMap, bustNormal, bust: bustBuf };
+      console.log('hall textures loaded:', Object.keys(assets).map(k => k + ':' + !!assets[k]).join(','));
       hall.setAssets(assets);
-      hall.bakeEnv(renderer, scene);
-      hall.setMirror({ share: 0.6, samples: 4 });
+      console.log('hall setAssets called');
+      try { hall.bakeEnv(renderer, scene); console.log('hall bakeEnv called'); } catch(e) { console.error('bakeEnv failed', e); }
+      try { hall.setMirror({ share: 0.6, samples: 4 }); console.log('hall setMirror called'); } catch(e) { console.error('setMirror failed', e); }
     }).catch(e => { console.error('hall assets failed', e); });
 
     /* ---- resize ----------------------------------------------------------- */
