@@ -140,11 +140,8 @@ function start() {
       this.ctx = ctxFilm;
     }
 
-    async load(url) {
-      const res = await fetch(url);
-      const data = new Uint8Array(await res.arrayBuffer());
+    setRawData(key, data) {
       const count = data.readUInt32LE(0);
-
       const positions = [];
       for (let i = 0; i < data.length - 12; i++) {
         if (data[i] === 0x52 && data[i + 1] === 0x49 && data[i + 2] === 0x46 && data[i + 3] === 0x46 &&
@@ -158,7 +155,7 @@ function start() {
       }
       this.duration = this.count / 24;
       this.ready = true;
-      console.log('film loaded:', this.count, 'frames,', this.duration.toFixed(1), 's');
+      console.log('film loaded:', key, this.count, 'frames,', this.duration.toFixed(1), 's');
     }
 
     frameImage(n, data) {
@@ -242,9 +239,9 @@ function start() {
 
   /* Keep the .bin data in memory so frames can be decoded on demand. */
   let filmData = {};
-  fetch('assets/film/ch1-3d-720.bin').then(r => r.arrayBuffer()).then(ab => { filmData.ch1 = new Uint8Array(ab); });
-  fetch('assets/film/ch2-3d-720.bin').then(r => r.arrayBuffer()).then(ab => { filmData.ch2 = new Uint8Array(ab); });
-  fetch('assets/film/ch3-3d-720.bin').then(r => r.arrayBuffer()).then(ab => { filmData.ch3 = new Uint8Array(ab); });
+  fetch('assets/film/ch1-3d-720.bin').then(r => r.arrayBuffer()).then(ab => { filmData.ch1 = new Uint8Array(ab); film.setRawData('ch1', filmData.ch1); });
+  fetch('assets/film/ch2-3d-720.bin').then(r => r.arrayBuffer()).then(ab => { filmData.ch2 = new Uint8Array(ab); film.setRawData('ch2', filmData.ch2); });
+  fetch('assets/film/ch3-3d-720.bin').then(r => r.arrayBuffer()).then(ab => { filmData.ch3 = new Uint8Array(ab); film.setRawData('ch3', filmData.ch3); });
 
   Promise.all([
     loadTex('marble.webp'), loadTex('plaster.webp'), loadTex('floor.webp'),
