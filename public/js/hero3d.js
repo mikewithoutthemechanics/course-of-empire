@@ -596,6 +596,7 @@ function start() {
   let frameCount = 0;
   function animate() { if (!running) return; frameCount++;
     window.__engineStep = 5;
+    setScroll(window.pageYOffset);
     window.__dbgT = timeFromScroll(targetScroll);
 
     const t = timeFromScroll(targetScroll);
