@@ -371,12 +371,14 @@ function start() {
 
   /* ---- painting card ---------------------------------------------------- */
   function cardForChapter(t) {
+    window.__dbgCardRanges = CARD_RANGES ? JSON.stringify(CARD_RANGES) : null;
     for (const [a, b] of CARD_RANGES) { if (t >= a && t < b) return CHAPTERS.find(ch => ch.start <= t && ch.end > t); }
     return null;
   }
   let currentChapter = null;
   function updateCard(t) {
     const ch = cardForChapter(t);
+    window.__dbgCard = ch ? ch.cardCaption : null;
     if (ch) {
       if (currentChapter !== ch) {
         currentChapter = ch;
