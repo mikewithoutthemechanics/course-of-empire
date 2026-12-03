@@ -61,7 +61,7 @@ const PARTS = [
 ];
 
 /* at(id, sec): seconds into part id, relative to the circle of SCROLL_MAX seconds */
-const at = (id, sec) => {
+const at = (id, sec = 0) => {
   for (const [pid, a, b] of PARTS) { if (pid === id) return a + sec; }
   return sec;
 };
@@ -372,6 +372,7 @@ function start() {
   /* ---- painting card ---------------------------------------------------- */
   function cardForChapter(t) {
     window.__dbgCardRanges = CARD_RANGES ? JSON.stringify(CARD_RANGES) : null;
+    window.__dbgChapters = CHAPTERS ? JSON.stringify(CHAPTERS.map(c => ({s:c.start, e:c.end, cap:c.cardCaption}))) : null;
     for (const [a, b] of CARD_RANGES) { if (t >= a && t < b) return CHAPTERS.find(ch => ch.start <= t && ch.end > t); }
     return null;
   }
